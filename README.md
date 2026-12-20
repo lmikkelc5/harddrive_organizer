@@ -85,6 +85,7 @@ To release: bump `__version__` in `photo_organizer/__init__.py`, then `git tag v
 
 ## What to expect on the Mac
 
+- **Download and unzip the app on the Mac itself**, then drag it onto the drive. Don't go through a Windows PC: Windows can't write to an APFS drive, and unzipping a `.app` on Windows drops the symlinks and executable bits it needs to run.
 - **First launch is blocked** because the app is unsigned and downloaded. Fix it once with either System Settings → Privacy & Security → **Open Anyway**, or in Terminal: `xattr -dr com.apple.quarantine "Organize photos.app"`. Clearing quarantine also stops App Translocation, which runs downloaded apps from a random hidden path.
 - **First run:** macOS asks to let the app access files on a removable volume. Click **Allow**. Each new build may ask again, because an ad-hoc signature changes with every build.
 - **The app finds the drive** next to itself, or, if it's in the Dock, in Applications, or translocated, by looking for `.photo-organizer/drive-marker` on every mounted volume.

@@ -154,20 +154,44 @@ class MacUI:
             "end run",
         ]
 
+    # The "this may take a while" message. Not `display notification`: from
+    # osascript, recent macOS credits notifications to Script Editor and often
+    # drops them until Script Editor is allowed to notify. A dialog that closes
+    # itself, shown without waiting, always appears and never pauses the sort.
+    NOTIFY_SECONDS = 15
     _NOTIFY = [
         "on run argv",
-        "display notification (item 1 of argv) with title (item 2 of argv)",
+        "activate",
+        'display dialog (item 1 of argv) with title (item 2 of argv) buttons {"OK"} '
+        f'default button "OK" with icon note giving up after {NOTIFY_SECONDS}',
         "end run",
     ]
 
-    def _osascript(self, lines: list[str], *args: str) -> None:
+    def __init__(self) -> None:
+        self._notice: subprocess.Popen | None = None
+
+    @staticmethod
+    def _cmd(lines: list[str], *args: str) -> list[str]:
         cmd = ["osascript"]
         for line in lines:
             cmd += ["-e", line]
+        return [*cmd, *args]
+
+    def _osascript(self, lines: list[str], *args: str) -> None:
+        self._close_notice()
         try:
-            subprocess.run([*cmd, *args], check=False, capture_output=True)
+            subprocess.run(self._cmd(lines, *args), check=False, capture_output=True)
         except Exception:
             log.exception("osascript failed")
+
+    def _close_notice(self) -> None:
+        """Take down the "Sorting..." dialog before the final message appears."""
+        if self._notice and self._notice.poll() is None:
+            try:
+                self._notice.terminate()
+            except Exception:
+                pass
+        self._notice = None
 
     def info(self, message: str) -> None:
         self._osascript(self._dialog("note"), message, names.APP_NAME)
@@ -176,7 +200,25 @@ class MacUI:
         self._osascript(self._dialog("caution"), message, names.APP_NAME)
 
     def notify(self, message: str) -> None:
-        self._osascript(self._NOTIFY, message, names.APP_NAME)
+        self._close_notice()
+        try:
+            self._notice = subprocess.Popen(self._cmd(self._NOTIFY, message, names.APP_NAME),
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            log.exception("osascript failed")
+
+
+def keep_awake() -> subprocess.Popen | None:
+    """Stop the Mac from sleeping until this run ends (a big first import can
+    take a long time). caffeinate -w exits by itself when this process does."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        return subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        log.info("Couldn't keep the Mac awake: %s", e)
+        return None
 
 
 def default_ui():

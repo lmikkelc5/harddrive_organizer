@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import unicodedata
 from datetime import datetime
 from typing import Iterable
 
@@ -111,7 +112,9 @@ def now_iso() -> str:
 
 
 def label_keys(group: str, label: str) -> tuple[str, str]:
-    return group.lower(), label.casefold()
+    # NFC: an accented name can arrive composed or decomposed (macOS often
+    # stores file names decomposed); both spellings must be the same label.
+    return group.lower(), unicodedata.normalize("NFC", label).casefold()
 
 
 class Catalog:

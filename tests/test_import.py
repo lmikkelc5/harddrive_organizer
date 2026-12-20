@@ -409,3 +409,48 @@ def test_loose_inbox_neighbors_still_guess(drive):
     make_image(drive.inbox_path("DSC_0412.JPG"), "2011:08:20 10:20:00", model="D90")
     drive.organize()
     assert drive.row(original_name="DSC_0411.JPG")["rel_path"] == "My photos/Unsorted/Probably 2011/DSC_0411.JPG"
+
+
+# ---- Mac packages: a Photos library dropped in the inbox is never taken apart ----
+
+def test_photos_library_in_inbox_is_left_alone(drive):
+    lib = drive.inbox_path("Photos Library.photoslibrary")
+    make_image(os.path.join(lib, "originals", "0", "ABC.jpeg"), "2020:05:01 10:00:00")
+    os.makedirs(os.path.join(lib, "resources", "empty"))
+    make_image(drive.inbox_path("IMG_0001.JPG"), "2024:07:14 15:30:22")
+    s = drive.organize()
+    assert drive.files(drive.by_date) == ["2024/2024-07-14_15-30-22.jpg"]
+    assert os.path.isfile(os.path.join(lib, "originals", "0", "ABC.jpeg"))
+    assert os.path.isdir(os.path.join(lib, "resources", "empty"))  # cleanup never reaches inside
+    from photo_organizer.run import message_for
+    msg = message_for(s)
+    assert msg.startswith("All done! 1 photo sorted")
+    assert 'I left "Photos Library" alone' in msg
+
+
+def test_only_a_photos_library_is_not_nothing_to_do(drive):
+    make_image(drive.inbox_path("iPhoto Library.photolibrary", "Masters", "a.jpg"), "2010:01:02 10:00:00")
+    s = drive.organize()
+    assert not s.nothing_to_do
+    from photo_organizer.run import message_for
+    assert message_for(s) == names.msg_left_package("iPhoto Library.photolibrary", "library")
+    assert drive.files(drive.by_date) == []
+
+
+def test_finder_icon_file_is_junk():
+    from photo_organizer.importer import is_junk
+    assert is_junk("Icon\r") and not is_junk("Icon.jpg")
+    assert fileops.package_kind("Photos Library.photoslibrary") == "library"
+    assert fileops.package_kind("Organize photos.app") == "app"
+    assert fileops.package_kind("Trip.2009") is None
+
+
+def test_accented_event_names_match_in_either_unicode_form(drive):
+    import unicodedata
+    nfc, nfd = (unicodedata.normalize(f, "EVENT - Café") for f in ("NFC", "NFD"))
+    make_image(drive.inbox_path(nfc, "a.jpg"), "2025:06:01 10:00:00")
+    drive.organize()
+    make_image(drive.inbox_path(nfd, "b.jpg"), "2025:06:02 10:00:00")
+    drive.organize()
+    with drive.db() as con:
+        assert con.execute("SELECT COUNT(*) FROM labels").fetchone()[0] == 1

@@ -14,7 +14,7 @@ from datetime import datetime
 
 from . import dates, names
 from .catalog import Catalog
-from .fileops import sha256_file
+from .fileops import package_kind, sha256_file
 from .layout import Drive
 from .metadata import kind_for, read_meta
 
@@ -67,7 +67,7 @@ def walk_library_files(drive: Drive) -> dict[str, tuple[int, float]]:
         if not os.path.isdir(top):
             continue
         for dirpath, dirnames, filenames in os.walk(top):
-            dirnames[:] = [d for d in dirnames if not d.startswith(".")
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and not package_kind(d)
                            and not os.path.islink(os.path.join(dirpath, d))]
             for fn in filenames:
                 if fn.startswith("."):

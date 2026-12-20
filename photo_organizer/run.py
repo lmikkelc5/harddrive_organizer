@@ -13,11 +13,11 @@ from datetime import datetime
 
 from . import __version__, names
 from .catalog import Catalog, backup_catalog
-from .fileops import DryRunOps, FileOps, symlinks_supported
+from .fileops import DryRunOps, FileOps, package_kind, symlinks_supported
 from .importer import Importer, cleanup_inbox, scan_inbox
 from .layout import Drive
 from .reconcile import reconcile
-from .system import AlreadyRunning, RunLock
+from .system import AlreadyRunning, RunLock, keep_awake
 from .views import adopt_view_changes, sync_views
 
 log = logging.getLogger("photo_organizer")
@@ -37,6 +37,7 @@ class RunSummary:
     still_copying: int = 0
     updated_labels: list[str] = field(default_factory=list)
     unreadable_date_folders: list[str] = field(default_factory=list)
+    left_packages: list[tuple[str, str]] = field(default_factory=list)  # (inbox path, kind)
     drive_percent_full: int | None = None
     views_enabled: bool = True
     nothing_to_do: bool = False
@@ -119,7 +120,7 @@ def organize(drive: Drive, ui, dry_run: bool = False, now: datetime | None = Non
         summary.views_enabled = symlinks_supported(drive.app_data) if not dry_run else True
         if not summary.views_enabled:
             log.warning("This drive can't hold symlinks (is it exFAT? It should be APFS). "
-                        "Sorting by date only; By Trip / By event / Albums are skipped.")
+                        "Sorting by date only; By event is skipped.")
 
         rec = reconcile(drive, cat, now)
         if rec.moved or rec.missing or rec.added or rec.copies:
@@ -128,10 +129,12 @@ def organize(drive: Drive, ui, dry_run: bool = False, now: datetime | None = Non
 
         adopted = adopt_view_changes(drive, cat, ops) if summary.views_enabled else None
 
-        files, summary.still_copying = scan_inbox(drive, now)
+        packages: list[str] = []
+        files, summary.still_copying = scan_inbox(drive, now, packages)
+        summary.left_packages = [(p, package_kind(p)) for p in packages]
         if adopted:
             files += adopted.to_import
-        if not files and summary.still_copying == 0:
+        if not files and summary.still_copying == 0 and not packages:
             summary.nothing_to_do = True
 
         def progress(n: int) -> None:
@@ -179,7 +182,7 @@ def message_for(summary: RunSummary) -> str:
     if summary.nothing_to_do:
         return names.MSG_NOTHING_TO_DO
     if summary.still_copying and not (summary.sorted_photos or summary.sorted_videos or summary.duplicates
-                                      or summary.not_photos or summary.failed):
+                                      or summary.not_photos or summary.failed or summary.left_packages):
         return names.msg_still_copying_only(summary.still_copying)
     return names.msg_summary(summary)
 
@@ -209,10 +212,13 @@ def run(drive_root: str | None, ui, dry_run: bool = False, verbose: bool = False
             except AlreadyRunning:
                 ui.info(names.MSG_ALREADY_RUNNING)
                 return 3
+        awake = None if dry_run else keep_awake()
         try:
             summary = organize(drive, ui, dry_run, tz=get_timezone(timezone))
         finally:
             lock.release()
+            if awake:
+                awake.terminate()
         message = message_for(summary)
         log.info("Summary: %s", message)
         if log_path:

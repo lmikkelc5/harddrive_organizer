@@ -25,6 +25,23 @@ def sha256_file(path: str) -> str:
     return h.hexdigest()
 
 
+# Folders a Mac shows as a single item (a "package"). Their insides belong to
+# another app: a Photos library pulled apart file by file would be ruined.
+# The app never looks inside, moves, or removes anything in one.
+PACKAGE_KINDS = {
+    ".photoslibrary": "library",
+    ".photolibrary": "library",          # iPhoto
+    ".migratedphotolibrary": "library",
+    ".aplibrary": "library",             # Aperture
+    ".app": "app",
+}
+
+
+def package_kind(name: str) -> str | None:
+    """'library' or 'app' if this folder name is a Mac package, else None."""
+    return PACKAGE_KINDS.get(os.path.splitext(name)[1].lower())
+
+
 class FileExistsAtDestination(Exception):
     pass
 
@@ -114,9 +131,9 @@ class FileOps:
         return True
 
     def remove_junk(self, path: str) -> None:
-        """Delete a .DS_Store / ._* file (Finder metadata, never a photo)."""
+        """Delete a .DS_Store / ._* / Icon\r file (Finder metadata, never a photo)."""
         base = os.path.basename(path)
-        if not (base == ".DS_Store" or base.startswith("._")):
+        if not (base == ".DS_Store" or base.startswith("._") or base == "Icon\r"):
             raise ValueError(f"refusing to remove {path}")
         os.remove(path)
         self._note(f"remove junk {self._show(path)}")

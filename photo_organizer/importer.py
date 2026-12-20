@@ -11,7 +11,7 @@ from datetime import datetime
 
 from . import dates, guess, names
 from .catalog import Catalog
-from .fileops import FileOps, free_name, sha256_file
+from .fileops import FileOps, free_name, package_kind, sha256_file
 from .labels import FolderContext, Label, folder_context
 from .layout import Drive
 from .metadata import DateCandidate, Meta, kind_for, read_meta
@@ -27,7 +27,8 @@ _AAE_ORIG_RE = re.compile(r"^([A-Za-z]+)_O(\d+)$")
 
 
 def is_junk(name: str) -> bool:
-    return name == ".DS_Store" or name.startswith("._")
+    """Finder metadata: .DS_Store, ._* files, and the "Icon\r" file a custom folder icon makes."""
+    return name == ".DS_Store" or name.startswith("._") or name == "Icon\r"
 
 
 def is_hidden(name: str) -> bool:
@@ -103,8 +104,13 @@ class ImportResult:
 # Scanning
 # ---------------------------------------------------------------------------
 
-def scan_inbox(drive: Drive, now: datetime) -> tuple[list[SourceFile], int]:
-    """Return (ready files, number of files still being copied)."""
+def scan_inbox(drive: Drive, now: datetime,
+               packages: list[str] | None = None) -> tuple[list[SourceFile], int]:
+    """Return (ready files, number of files still being copied).
+
+    Mac packages (a Photos library, an app) are left alone; their
+    inbox-relative paths are added to `packages` so the summary can say so.
+    """
     files: list[SourceFile] = []
     recent = 0
     cutoff = now.timestamp() - SETTLE_SECONDS
@@ -114,6 +120,11 @@ def scan_inbox(drive: Drive, now: datetime) -> tuple[list[SourceFile], int]:
     for dirpath, dirnames, filenames in os.walk(drive.inbox):
         dirnames[:] = sorted(d for d in dirnames if not is_hidden(d)
                              and not os.path.islink(os.path.join(dirpath, d)))
+        for d in [d for d in dirnames if package_kind(d)]:
+            dirnames.remove(d)
+            log.info("Leaving package alone: %s", os.path.join(dirpath, d))
+            if packages is not None:
+                packages.append(os.path.relpath(os.path.join(dirpath, d), drive.inbox).replace(os.sep, "/"))
         rel = os.path.relpath(dirpath, drive.inbox)
         rel_dirs = [] if rel == "." else rel.replace(os.sep, "/").split("/")
         key = tuple(rel_dirs)
@@ -515,9 +526,13 @@ def cleanup_inbox(drive: Drive, ops: FileOps) -> None:
     """Remove inbox subfolders that are now empty (ignoring Finder junk files)."""
     if not os.path.isdir(drive.inbox):
         return
-    for dirpath, dirnames, filenames in os.walk(drive.inbox, topdown=False):
-        if os.path.samefile(dirpath, drive.inbox):
-            continue
+    # Walk top-down so packages (a Photos library) can be skipped entirely,
+    # then visit the folders deepest-first so emptied parents go too.
+    folders = []
+    for dirpath, dirnames, _ in os.walk(drive.inbox):
+        dirnames[:] = [d for d in dirnames if not package_kind(d)]
+        folders.append(dirpath)
+    for dirpath in reversed(folders[1:]):  # folders[0] is the inbox itself
         try:
             entries = os.listdir(dirpath)
         except OSError:

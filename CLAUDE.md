@@ -215,7 +215,7 @@ A rough schema; adjust as needed. All paths are stored **relative to the drive r
 The app opens, does its work, shows a dialog, and quits. There's no main window.
 
 - Use **native macOS dialogs and notifications via `osascript`** (`display dialog`, `display notification`). They look native and need no extra dependencies. Escape quotes properly.
-- For big batches, show a notification at the start ("Sorting 412 photos — this may take a few minutes"). A small progress window can come later.
+- For big batches, show a message at the start ("Sorting 412 photos — this may take a few minutes"). It is a dialog that closes itself and doesn't pause the sort, not a `display notification` (see Decisions). A small progress window can come later.
 - On non-Mac platforms (my Windows dev machine), the UI layer falls back to printing to the console.
 
 Message drafts (keep this tone):
@@ -301,6 +301,11 @@ Wrap the entire run in a top-level handler, so no exception ever reaches her as 
 - **A file she drops straight into a By date year folder** is dated by the folder, but if its own metadata date is trustworthy and fits that folder, the precise date is kept. This also recovers a file whose catalog record was lost (e.g. a power cut mid-import).
 - **The catalog uses SQLite WAL mode** (`synchronous = NORMAL`). It still commits after every moved file; WAL makes that about 4x faster on big imports.
 - **Remote code updates (Nov 2026):** the app is a fixed shell (`app_shell/`, never updated remotely) that downloads newer sorting code (`photo_organizer/`) from the latest published GitHub Release (`photo_organizer-code.zip` + `.sha256`) using the system `curl`, then runs it. Code that fails to start is marked bad and the shell falls back (previous download, then built-in code). Updates can't change the shell, bundled libraries, Python 3.12, or app metadata; those need a new app. Releasing = bump `__version__`, push, tag `vX.Y.Z` (see README). Keep the shell tiny and well tested. It's the one part that can't be fixed remotely.
+- **Mac only (Dec 2026):** the Windows version was dropped. Windows is just the dev machine (tests + `--drive` CLI); there is no Windows app.
+- **The start-of-sort message is a self-closing dialog** (Dec 2026). From `osascript`, recent macOS credits `display notification` to Script Editor and often drops it until Script Editor is allowed to notify. The dialog is started without waiting and is closed when the final dialog appears.
+- **The Mac is kept awake during a run** (`caffeinate -i -w <pid>`), so a big first import doesn't stall when the Mac sleeps.
+- **Mac packages are never opened** (Dec 2026): a Photos/iPhoto/Aperture library or an `.app` in the inbox is left exactly where it is, and the summary says so ("…please let Mikkel know"). No scan, move, or cleanup ever goes inside one. Getting photos out of a library means exporting them from Photos.
+- **Label matching ignores Unicode form** (NFC), since macOS often stores accented names decomposed.
 - **App name** `Organize photos`, bundle id `com.mikkel.organizephotos`, folder names as above. No icon yet.
 - **Local dev machine:** Windows Smart App Control blocks the uv-downloaded Python 3.12 and pillow-heif's DLL, so local development uses Python 3.14 (code must stay 3.12-compatible; CI runs 3.12). HEIC and symlink tests skip locally and run in CI.
 

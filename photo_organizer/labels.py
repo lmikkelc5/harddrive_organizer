@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -20,7 +21,7 @@ class Label:
 
     @property
     def key(self) -> tuple[str, str]:
-        return (self.group.lower(), self.name.casefold())
+        return (self.group.lower(), unicodedata.normalize("NFC", self.name).casefold())
 
 
 def normalize_group(word: str) -> str:

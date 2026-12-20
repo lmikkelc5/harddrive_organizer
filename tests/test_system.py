@@ -141,3 +141,29 @@ def test_summary_mentions_full_drive():
 def test_summary_mixed_photos_and_videos():
     assert message_for(RunSummary(sorted_photos=2, sorted_videos=1)).startswith(
         "All done! 3 photos and videos sorted")
+
+
+def test_mac_start_message_does_not_block_and_closes_itself(monkeypatch):
+    started, ran = [], []
+
+    class FakePopen:
+        def __init__(self, cmd, **k):
+            started.append(cmd)
+            self.terminated = False
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            self.terminated = True
+
+    monkeypatch.setattr(system.subprocess, "Popen", FakePopen)
+    monkeypatch.setattr(system.subprocess, "run", lambda cmd, **k: ran.append(cmd))
+    ui = MacUI()
+    ui.notify("Sorting 412 photos")
+    notice = ui._notice
+    assert started[0][-2:] == ["Sorting 412 photos", names.APP_NAME]
+    assert any("giving up after" in part for part in started[0])  # closes by itself
+    assert not any("display notification" in part for part in started[0])
+    ui.info("All done!")
+    assert notice.terminated and ran  # the final dialog replaces it

@@ -15,7 +15,7 @@ from typing import Callable
 
 from . import names
 from .catalog import Catalog
-from .fileops import FileOps, free_name, sha256_file
+from .fileops import FileOps, free_name, package_kind, sha256_file
 from .labels import FolderContext, Label
 from .layout import Drive
 from . import dates
@@ -93,7 +93,7 @@ def _read_label_id(folder: str) -> int | None:
 def _real_files(folder: str) -> list[str]:
     out = []
     for dirpath, dirnames, filenames in os.walk(folder):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".")
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and not package_kind(d)
                        and not os.path.islink(os.path.join(dirpath, d))]
         for fn in sorted(filenames):
             p = os.path.join(dirpath, fn)

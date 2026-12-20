@@ -79,7 +79,17 @@ def items_word(photos: int, videos: int) -> str:
 
 
 def msg_starting(n: int) -> str:
-    return f"Sorting {n} photos — this may take a few minutes."
+    return f"Sorting {n} photos — this may take a few minutes. I'll let you know when I'm done."
+
+
+def msg_left_package(path: str, kind: str) -> str:
+    """A Photos library (or an app) dropped into the inbox is never taken apart."""
+    import posixpath
+
+    shown = posixpath.splitext(posixpath.basename(path))[0]  # Finder hides the extension
+    what = "an app" if kind == "app" else "a photo library, not a folder of photos"
+    return (f'I left "{shown}" alone in "Put new photos here" because it\'s {what}. '
+            "Please let Mikkel know.")
 
 
 def msg_still_copying_only(n: int) -> str:
@@ -96,7 +106,7 @@ def msg_summary(s) -> str:
     if sorted_n:
         word = items_word(s.sorted_photos, s.sorted_videos)
         parts.append(f"All done! {sorted_n} {word} sorted into My photos.")
-    else:
+    elif not s.left_packages or s.unsorted or s.duplicates or s.not_photos:
         parts.append("All done!")
     if s.updated_labels:
         parts.append("Updated: " + ", ".join(s.updated_labels) + ".")
@@ -126,6 +136,8 @@ def msg_summary(s) -> str:
             "still being copied, so I left "
             f"{'it' if s.still_copying == 1 else 'them'} for next time."
         )
+    for path, kind in s.left_packages:
+        parts.append(msg_left_package(path, kind))
     if s.failed:
         parts.append(
             f"{_count(s.failed, 'file')} couldn't be sorted and "
